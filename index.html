@@ -630,8 +630,9 @@ eye.add(new THREE.Mesh(corneaMerged, corneaMat));
 
 /* ---------- Paupières articulées : deux calottes cutanées ---------- */
 function makeEyelid(thetaStart,thetaLength){
+  // SphereGeometry est conservée dans son axe Y : thetaStart/Length
+  // définissent réellement les hémisphères supérieur et inférieur.
   const geo=new THREE.SphereGeometry(1.03,96,48,0,Math.PI*2,thetaStart,thetaLength);
-  geo.rotateX(Math.PI/2);
   const mat=new THREE.MeshPhysicalMaterial({
     color:0xc99882,roughness:0.6,sheen:0.4,sheenRoughness:0.7,
     side:THREE.DoubleSide,depthWrite:true
@@ -685,8 +686,9 @@ function updateBlink(t){
   }else if(blinkPhase==='double-wait' && t-blinkPhaseStart>=0.09){
     blinkPhase='double-close'; blinkPhaseStart=t; doubleBlink=false;
   }
-  upperLid.rotation.x=-blink*1.35;
-  lowerLid.rotation.x=blink*1.35;
+  // Rotation en miroir : les deux hémisphères pivotent vers l'avant du globe.
+  upperLid.rotation.x=blink*1.35;
+  lowerLid.rotation.x=-blink*1.35;
   return blink;
 }
 
