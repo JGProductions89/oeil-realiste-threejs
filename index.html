@@ -1,0 +1,689 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Œil humain ultra-réaliste — Three.js</title>
+<style>
+  :root{
+    --ink:#2a3140; --ink-soft:#5c6577; --panel:rgba(255,255,255,.62); --line:rgba(42,49,64,.14);
+  }
+  *{ box-sizing:border-box; }
+  html,body{ margin:0; height:100%; overflow:hidden; }
+  body{
+    font-family: ui-sans-serif, system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    background: radial-gradient(120% 90% at 50% 42%, #eef0f4 0%, #c7ccd4 55%, #969ca7 100%);
+    color:var(--ink);
+  }
+  canvas{ display:block; position:fixed; inset:0; z-index:0; }
+  #vignette{
+    position:fixed; inset:0; z-index:1; pointer-events:none;
+    background: radial-gradient(115% 85% at 50% 42%, transparent 52%, rgba(24,28,36,.26) 100%);
+  }
+  .ui{ position:fixed; z-index:2; }
+  #ui-title{ top:clamp(14px,3vh,28px); left:clamp(14px,3vw,32px); user-select:none; pointer-events:none; }
+  #ui-title h1{
+    margin:0; font-size:clamp(19px,3.4vw,30px); font-weight:650; letter-spacing:.02em; color:var(--ink);
+  }
+  #ui-title p{
+    margin:.35em 0 0; font-size:clamp(11px,1.6vw,13.5px); color:var(--ink-soft); letter-spacing:.04em;
+  }
+  #ui-hint{
+    bottom:clamp(14px,3vh,26px); left:clamp(14px,3vw,32px);
+    font-size:clamp(10.5px,1.5vw,12.5px); color:var(--ink-soft); letter-spacing:.03em;
+    background:var(--panel); border:1px solid var(--line); border-radius:999px;
+    padding:.55em 1.1em; backdrop-filter: blur(6px); user-select:none; pointer-events:none;
+    max-width: calc(100vw - 28px);
+  }
+  #ui-panel{
+    top:clamp(14px,3vh,28px); right:clamp(14px,3vw,32px);
+    display:flex; flex-direction:column; gap:.8rem; align-items:flex-end;
+    background:var(--panel); border:1px solid var(--line); border-radius:16px;
+    padding:clamp(10px,1.6vw,16px) clamp(12px,1.8vw,18px); backdrop-filter: blur(6px);
+  }
+  #ui-panel label{
+    display:flex; align-items:center; gap:.7em; font-size:clamp(11px,1.5vw,13px); color:var(--ink);
+    font-weight:550; letter-spacing:.03em;
+  }
+  #ui-panel input[type=range]{ width:clamp(110px,18vw,180px); accent-color:#5b7391; }
+  #swatch-row{ display:flex; gap:.5rem; align-items:center; }
+  #swatch-row .lbl{ font-size:clamp(11px,1.5vw,13px); font-weight:550; letter-spacing:.03em; margin-right:.15em; }
+  .sw{
+    width:clamp(18px,2.6vw,23px); height:clamp(18px,2.6vw,23px); border-radius:50%;
+    border:2px solid rgba(255,255,255,.9); outline:1px solid rgba(42,49,64,.25);
+    cursor:pointer; padding:0; transition: transform .15s ease, outline-color .15s ease;
+  }
+  .sw:hover{ transform:scale(1.15); }
+  .sw.on{ outline:2.5px solid #2a3140; transform:scale(1.12); }
+  #fs{
+    font: inherit; font-size:clamp(11px,1.5vw,13px); font-weight:550; letter-spacing:.03em;
+    color:var(--ink); background:rgba(255,255,255,.55); border:1px solid var(--line);
+    border-radius:999px; padding:.45em 1em; cursor:pointer;
+    transition: background .15s ease, transform .15s ease;
+  }
+  #fs:hover{ background:rgba(255,255,255,.85); transform:translateY(-1px); }
+  #err{
+    position:fixed; z-index:5; inset:auto 50% 50% 50%; transform:translate(50%,50%);
+    max-width:min(520px, 88vw); background:#fff; color:#7c2d2d; border:1px solid rgba(124,45,45,.3);
+    border-radius:14px; padding:1.1rem 1.4rem; font-size:14px; line-height:1.55; box-shadow:0 18px 50px rgba(20,24,32,.25);
+  }
+  @media (max-width:640px){
+    #ui-panel{
+      top:auto; bottom:calc(clamp(14px,3vh,26px) + 50px); left:12px; right:12px;
+      flex-direction:row; flex-wrap:wrap; justify-content:space-between; align-items:center; min-width:0;
+      gap:.6rem .9rem; padding:10px 14px;
+    }
+    #swatch-row{ flex-wrap:wrap; }
+    #ui-hint{ border-radius:14px; }
+  }
+</style>
+</head>
+<body>
+
+<div id="vignette"></div>
+
+<div id="ui-title" class="ui">
+  <h1>Œil humain — rendu temps réel</h1>
+  <p>Three.js · WebGL — sclère, iris &amp; cornée 100&nbsp;% procéduraux</p>
+</div>
+
+<div id="ui-hint" class="ui">Glisser&nbsp;: orbiter&nbsp;·&nbsp;Molette&nbsp;: zoomer&nbsp;·&nbsp;L’œil suit votre curseur&nbsp;·&nbsp;<b>F</b>&nbsp;: plein écran</div>
+
+<div id="ui-panel" class="ui">
+  <label>Lumière <input id="light" type="range" min="0" max="100" value="55"></label>
+  <div id="swatch-row"><span class="lbl">Iris</span><span id="swatches" style="display:flex;gap:.5rem"></span></div>
+  <button id="fs" type="button">Plein écran (F)</button>
+</div>
+
+<div id="err" hidden></div>
+
+<noscript><div id="err" style="display:block">JavaScript est requis pour ce rendu 3D.</div></noscript>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+
+/* ============================================================
+   Œil humain procédural — tout est généré au chargement :
+   sclère veinée, iris fibreux (5 palettes), pupille vivante,
+   cornée réfractive (transmission), éclairage studio PMREM.
+   ============================================================ */
+
+const errBox = document.getElementById('err');
+function showError(msg){ errBox.hidden = false; errBox.textContent = msg; }
+window.addEventListener('error', ev => { if(!window.__ok) showError('Erreur : ' + (ev.message||'inconnue')); });
+
+/* ---------- RNG déterministe ---------- */
+function mulberry32(a){
+  return function(){
+    a |= 0; a = a + 0x6D2B79F5 | 0;
+    let t = Math.imul(a ^ a >>> 15, 1 | a);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+const clamp = THREE.MathUtils.clamp;
+
+/* ---------- Renderer / scène / caméra ---------- */
+let renderer;
+try{
+  renderer = new THREE.WebGLRenderer({ antialias:true, powerPreference:'high-performance' });
+}catch(e){
+  showError("WebGL n'est pas disponible sur ce navigateur ou est désactivé.");
+  throw e;
+}
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.15;
+document.body.appendChild(renderer.domElement);
+
+const scene  = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(30, window.innerWidth/window.innerHeight, 0.1, 60);
+camera.position.set(0.55, 0.42, 4.9);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.dampingFactor = 0.07;
+controls.enablePan = false;
+controls.minDistance = 2.4;
+controls.maxDistance = 10;
+
+/* ---------- Fond studio (texture dégradée, visible aussi à travers la cornée) ---------- */
+function makeBackgroundTexture(){
+  const c = document.createElement('canvas'); c.width = c.height = 512;
+  const g = c.getContext('2d');
+  const rad = g.createRadialGradient(256, 224, 40, 256, 240, 470);
+  rad.addColorStop(0, '#f1f3f6');
+  rad.addColorStop(0.55, '#c9cdd5');
+  rad.addColorStop(1, '#8f95a0');
+  g.fillStyle = rad; g.fillRect(0, 0, 512, 512);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+scene.background = makeBackgroundTexture();
+
+/* ---------- Environnement studio (softboxes) pour les reflets humides ---------- */
+const envScene = new THREE.Scene();
+envScene.background = new THREE.Color(0x191b20);
+function softbox(w, h, rgb, pos){
+  const m = new THREE.Mesh(
+    new THREE.PlaneGeometry(w, h),
+    new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(rgb[0], rgb[1], rgb[2]), side: THREE.DoubleSide })
+  );
+  m.position.set(pos[0], pos[1], pos[2]);
+  m.lookAt(0, 0, 0);
+  envScene.add(m);
+}
+softbox(4.2, 3.0, [20, 19, 16.5], [-3.6, 4.2, 3.6]);   // key : grande boîte à lumière chaude, haut-gauche
+softbox(2.6, 2.6, [3.4, 3.7, 4.3], [4.8, 0.6, 1.6]);   // fill : froide, droite
+softbox(7.0, 1.3, [7, 7.4, 8.2],  [-1.2, 2.6, -4.6]);  // rim : bande arrière
+softbox(3.0, 1.0, [5.2, 5.2, 5.2],[0.8, 4.8, -1.2]);   // bande zénithale
+softbox(5.5, 5.5, [0.32, 0.27, 0.22],[0, -4.6, 0]);    // rebond chaud sous l'œil
+
+const pmrem = new THREE.PMREMGenerator(renderer);
+const envTex = pmrem.fromScene(envScene, 0.015).texture;
+scene.environment = envTex;
+pmrem.dispose();
+
+/* ---------- Constantes anatomiques ---------- */
+const IRIS_ANGLE = Math.PI / 6;           // 30° : rayon angulaire de l'iris (11–12 mm sur 24 mm)
+const POLE = new THREE.Vector3(0, 0, 1);  // l'iris regarde vers +Z
+
+/* ---------- Texture de la sclère (équirectangulaire, le pôle iris est découpé) ---------- */
+function makeScleraTexture(seed){
+  const W = 2048, H = 1024;
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const g = c.getContext('2d');
+  const rnd = mulberry32(seed);
+  // angle (depuis le limbe 30° jusqu'au pôle arrière 180°) -> ligne y du canvas
+  const rowOf = deg => (deg - 30) / 150 * H;
+
+  /* base : dégradé du limbe vers le pôle arrière */
+  const grad = g.createLinearGradient(0, 0, 0, H);
+  grad.addColorStop(0.000, '#43516a');                       // limbe (raccord avec l'iris)
+  grad.addColorStop(0.020, '#5f6f85');
+  grad.addColorStop(0.040, '#aebbc9');
+  grad.addColorStop(0.058, '#dfe4ea');                       // zone translucide bleutée
+  grad.addColorStop(0.110, '#efe9e3');
+  grad.addColorStop(0.450, '#f1eae3');                       // ivoire chaud
+  grad.addColorStop(0.850, '#f2eae2');
+  grad.addColorStop(1.000, '#ebdfcf');
+  g.fillStyle = grad; g.fillRect(0, 0, W, H);
+
+  /* taches douces (marbrures de la conjonctive) */
+  function blob(x, y, r, col, a){
+    const gr = g.createRadialGradient(x, y, 0, x, y, r);
+    gr.addColorStop(0, col + a + ')');
+    gr.addColorStop(1, col + '0)');
+    g.fillStyle = gr;
+    g.fillRect(x - r, y - r, 2*r, 2*r);
+    if (x < r)       g.fillRect(x + W - r, y - r, 2*r, 2*r);   // continuité au raccord u=0/1
+    if (x > W - r)   g.fillRect(x - W - r, y - r, 2*r, 2*r);
+  }
+  const tints = ['rgba(216,180,152,', 'rgba(178,192,208,', 'rgba(206,158,148,', 'rgba(226,196,168,'];
+  for (let i = 0; i < 240; i++){
+    const y = rowOf(38 + rnd() * 137);
+    blob(rnd() * W, y, 50 + rnd() * 220, tints[(rnd() * tints.length) | 0], (0.02 + rnd() * 0.035).toFixed(3));
+  }
+  for (let i = 0; i < 46; i++){   // voile bleuté près du limbe (sclère fine)
+    blob(rnd() * W, 45 + rnd() * 55, 60 + rnd() * 130, 'rgba(168,186,206,', (0.02 + rnd() * 0.03).toFixed(3));
+  }
+
+  /* vaisseaux : marche aléatoire ramifiée, avec adoucissage en 2 passes */
+  const segs = [];
+  function walk(x, y, ang, width, life, alpha, depth){
+    for (let s = 0; s < life; s++){
+      const step = 5 + rnd() * 8;
+      const nx = x + Math.cos(ang) * step;
+      const ny = y + Math.sin(ang) * (step * 0.6);
+      segs.push([x, y, nx, ny, width * (1 - 0.6 * s / life), alpha * (1 - 0.5 * s / life),
+                 150 + (rnd() * 45 | 0), 34 + (rnd() * 34 | 0), 46 + (rnd() * 28 | 0)]);
+      if (depth < 2 && s > 4 && rnd() < 0.028){
+        walk(nx, ny, ang + (rnd() * 2 - 1) * 1.1, width * 0.62, life * 0.45, alpha * 0.8, depth + 1);
+      }
+      ang += (rnd() * 2 - 1) * 0.55;
+      x = nx; y = ny;
+      if (y < 56 || y > H - 18) break;
+    }
+  }
+  for (let i = 0; i < 62; i++){
+    walk(rnd() * W, rowOf(37 + rnd() * 133), rnd() * Math.PI * 2, 1.0 + rnd() * 1.6, 40 + rnd() * 115, 0.13 + rnd() * 0.2, 0);
+  }
+  g.lineCap = 'round';
+  function strokeSeg(x1, y1, x2, y2, w, style){
+    g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.strokeStyle = style; g.lineWidth = w; g.stroke();
+  }
+  for (const s of segs){
+    const [x1, y1, x2, y2, w, a, r, gg, b] = s;
+    const soft = `rgba(${r},${gg},${b},${(a * 0.32).toFixed(3)})`;
+    const crisp = `rgba(${r},${gg},${b},${a.toFixed(3)})`;
+    strokeSeg(x1, y1, x2, y2, w * 2.6, soft);           // halo diffus
+    strokeSeg(x1, y1, x2, y2, w, crisp);                // trait net
+    if (x1 < 60 || x2 < 60){ strokeSeg(x1 + W, y1, x2 + W, y2, w * 2.6, soft); strokeSeg(x1 + W, y1, x2 + W, y2, w, crisp); }
+    if (x1 > W - 60 || x2 > W - 60){ strokeSeg(x1 - W, y1, x2 - W, y2, w * 2.6, soft); strokeSeg(x1 - W, y1, x2 - W, y2, w, crisp); }
+  }
+
+  /* capillaires fins convergeant vers le limbe */
+  for (let i = 0; i < 340; i++){
+    const x = rnd() * W, y = 40 + rnd() * 72;
+    const ang = (rnd() - 0.5) * 1.2 + (y < 76 ? Math.PI / 2 : -Math.PI / 2) * 0.35;
+    const len = 4 + rnd() * 9;
+    const st = `rgba(${160 + (rnd()*40|0)},${40 + (rnd()*30|0)},${50 + (rnd()*24|0)},${(0.05 + rnd() * 0.1).toFixed(3)})`;
+    strokeSeg(x, y, x + Math.cos(ang) * len, y + Math.sin(ang) * len * 0.5, 0.6 + rnd() * 0.7, st);
+    if (x < 40) strokeSeg(x + W, y, x + W + Math.cos(ang) * len, y + Math.sin(ang) * len * 0.5, 0.6, st);
+    if (x > W - 40) strokeSeg(x - W, y, x - W + Math.cos(ang) * len, y + Math.sin(ang) * len * 0.5, 0.6, st);
+  }
+
+  /* grain très léger */
+  for (let i = 0; i < 1800; i++){
+    const v = rnd() < 0.5 ? 90 : 200;
+    g.fillStyle = `rgba(${v},${v},${v},${(0.015 + rnd() * 0.02).toFixed(3)})`;
+    g.fillRect(rnd() * W, rnd() * H, 1.4, 1.4);
+  }
+
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = THREE.RepeatWrapping;
+  t.wrapT = THREE.ClampToEdgeWrapping;
+  t.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  return t;
+}
+
+/* ---------- Texture de l'iris (y : centre pupillaire -> limbe) ---------- */
+function hexRgba(hex){ return `rgba(${parseInt(hex.slice(1,3),16)},${parseInt(hex.slice(3,5),16)},${parseInt(hex.slice(5,7),16)},`; }
+/* dégradé radial partagé : garantit la continuité parfaite trou pupillaire <-> iris */
+function paintIrisGradient(g, S, pal){
+  const grad = g.createLinearGradient(0, 0, 0, S);
+  grad.addColorStop(0.00, '#04060a');
+  grad.addColorStop(0.24, pal.inner);
+  grad.addColorStop(0.30, pal.innerMix);
+  grad.addColorStop(0.36, pal.base);
+  grad.addColorStop(0.46, pal.bright);
+  grad.addColorStop(0.56, pal.bright);
+  grad.addColorStop(0.84, pal.outer);
+  grad.addColorStop(0.90, pal.limbal);
+  grad.addColorStop(0.965, pal.limbalDeep);
+  grad.addColorStop(1.00, '#43516a');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, S, S);
+}
+function makeIrisTexture(pal, seed){
+  const S = 1024, HOLE = 360;                 // trou alpha : pupille jusqu'à ~10,5°
+  const c = document.createElement('canvas'); c.width = c.height = S;
+  const g = c.getContext('2d');
+  const rnd = mulberry32(seed);
+
+  /* fond radial (le haut du canvas = centre de l'iris) */
+  paintIrisGradient(g, S, pal);
+
+  function fiber(x0, r0, r1, amp, ph, fq, style, w, a){
+    for (const dx of [-S, 0, S]){
+      if (dx !== 0 && x0 > 70 && x0 < S - 70) continue;   // doublons uniquement près du raccord
+      g.beginPath();
+      for (let t = 0; t <= 1.001; t += 0.1){
+        const yy = r0 + (r1 - r0) * t;
+        const xx = x0 + dx + Math.sin(t * fq * 3 + ph) * amp * (0.3 + 0.7 * t) + Math.sin(t * fq * 7 + ph * 2.3) * amp * 0.3;
+        t === 0 ? g.moveTo(xx, yy) : g.lineTo(xx, yy);
+      }
+      g.strokeStyle = style + a + ')'; g.lineWidth = w; g.stroke();
+    }
+  }
+
+  /* stroma : fibres larges puis fines */
+  for (let i = 0; i < 380; i++){
+    const col = pal.fibers[(rnd() * pal.fibers.length) | 0];
+    fiber(rnd() * S, 361 + rnd() * rnd() * 60, 690 + rnd() * 300, 4 + rnd() * 12, rnd() * 6.283, 1.5 + rnd() * 3,
+          hexRgba(col), 1.8 + rnd() * 1.8, (0.03 + rnd() * 0.04).toFixed(3));
+  }
+  for (let i = 0; i < 1050; i++){
+    const col = pal.fibers[(rnd() * pal.fibers.length) | 0];
+    fiber(rnd() * S, 361 + rnd() * rnd() * 45, 655 + rnd() * 330, 3 + rnd() * 9, rnd() * 6.283, 2 + rnd() * 4.5,
+          hexRgba(col), 0.7 + rnd() * 1.5, (0.12 + rnd() * 0.26).toFixed(3));
+  }
+
+  /* taches ambrées autour de la collerette (hétérochromie centrale) */
+  const amber = hexRgba(pal.amber);
+  for (let i = 0; i < 70; i++){
+    const x = rnd() * S, y = 365 + rnd() * 95, r = 3 + rnd() * 11;
+    const gr = g.createRadialGradient(x, y, 0, x, y, r);
+    gr.addColorStop(0, amber + (0.10 + rnd() * 0.2).toFixed(3) + ')');
+    gr.addColorStop(1, amber + '0)');
+    g.fillStyle = gr; g.fillRect(x - r, y - r, 2 * r, 2 * r);
+    if (x < 40) { /* report au raccord */ }
+  }
+
+  /* cryptes (fentes radiales sombres) */
+  for (let i = 0; i < 130; i++){
+    const x = rnd() * S, y = 615 + rnd() * 300;
+    g.save(); g.translate(x, y); g.rotate((rnd() - 0.5) * 0.35);
+    g.fillStyle = hexRgba(pal.dark) + (0.06 + rnd() * 0.13).toFixed(3) + ')';
+    g.beginPath(); g.ellipse(0, 0, 3.5 + rnd() * 8, 11 + rnd() * 32, 0, 0, 6.283); g.fill();
+    g.restore();
+  }
+
+  /* bordure pupillaire : touffes de fibres sombres convergeant vers la pupille */
+  for (let i = 0; i < 620; i++){
+    const col = pal.fibers[(rnd() * pal.fibers.length) | 0];
+    fiber(rnd() * S, 361 + rnd() * rnd() * 30, 400 + rnd() * 105, 2 + rnd() * 6, rnd() * 6.283, 3 + rnd() * 4,
+          hexRgba(col), 0.7 + rnd() * 1.4, (0.14 + rnd() * 0.26).toFixed(3));
+  }
+
+  /* collerette : anneau ondulé lumineux autour de la pupille */
+  for (let x = 0; x < S; x += 3){
+    const yy = 405 + Math.sin(x / S * 6.283 * 7 + 1.3) * 10 + (rnd() - 0.5) * 7;
+    const h = 6 + rnd() * 11;
+    const col = rnd() < 0.5 ? pal.bright : pal.amber;
+    g.strokeStyle = hexRgba(col) + (0.14 + rnd() * 0.22).toFixed(3) + ')';
+    g.lineWidth = 1.3;
+    g.beginPath(); g.moveTo(x, yy - h / 2); g.lineTo(x, yy + h / 2); g.stroke();
+  }
+
+  /* reflets ponctuels captés par le stroma */
+  const speck = hexRgba(pal.specks);
+  for (let i = 0; i < 90; i++){
+    const x = rnd() * S, y = 560 + rnd() * 380;
+    g.fillStyle = speck + (0.18 + rnd() * 0.32).toFixed(3) + ')';
+    g.beginPath(); g.arc(x, y, 0.6 + rnd() * 1.4, 0, 6.283); g.fill();
+  }
+  for (let i = 0; i < 12; i++){
+    const x = rnd() * S, y = 580 + rnd() * 320, r = 3 + rnd() * 6;
+    const gr = g.createRadialGradient(x, y, 0, x, y, r);
+    gr.addColorStop(0, speck + '0.12)'); gr.addColorStop(1, speck + '0)');
+    g.fillStyle = gr; g.fillRect(x - r, y - r, 2 * r, 2 * r);
+  }
+
+  /* anneau limbique sombre, bord interne irrégulier */
+  for (let x = 0; x < S; x += 3){
+    const start = 875 + Math.sin(x / S * 6.283 * 9 + 2.1) * 12 + (rnd() - 0.5) * 20;
+    g.strokeStyle = hexRgba(pal.limbalDeep) + (0.28 + rnd() * 0.22).toFixed(3) + ')';
+    g.lineWidth = 1.8 + rnd() * 2.2;
+    g.beginPath(); g.moveTo(x, start); g.lineTo(x, S); g.stroke();
+  }
+
+  /* découpe de la pupille (trou alpha) puis bande d'ombre pupillaire */
+  g.clearRect(0, 0, S, HOLE);
+  const band = g.createLinearGradient(0, HOLE, 0, 440);
+  band.addColorStop(0, 'rgba(7,10,17,0.22)');
+  band.addColorStop(1, 'rgba(7,10,17,0)');
+  g.fillStyle = band; g.fillRect(0, HOLE, S, 440 - HOLE);
+
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = THREE.RepeatWrapping;
+  t.wrapT = THREE.ClampToEdgeWrapping;
+  t.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  return t;
+}
+
+/* fond interne visible à travers le trou pupillaire : mêmes paliers que l'iris
+   -> raccord mathématiquement continu au bord du trou */
+function makeInnerTexture(pal){
+  const S = 512;
+  const c = document.createElement('canvas'); c.width = c.height = S;
+  const g = c.getContext('2d');
+  const rnd = mulberry32(99);
+  paintIrisGradient(g, S, pal);
+  /* fibres discrètes dans la bande visible (v 0.20 -> 0.375) pour éviter tout anneau lisse */
+  for (let i = 0; i < 260; i++){
+    const x0 = rnd() * S;
+    const y0 = 102 + rnd() * rnd() * 40;
+    const y1 = y0 + 28 + rnd() * 52;
+    const col = pal.fibers[(rnd() * pal.fibers.length) | 0];
+    for (const dx of [-S, 0, S]){
+      if (dx !== 0 && x0 > 40 && x0 < S - 40) continue;
+      g.beginPath();
+      g.moveTo(x0 + dx + Math.sin(y0 * 0.11) * 3, y0);
+      g.lineTo(x0 + dx + Math.sin(y1 * 0.11) * 4, y1);
+      g.strokeStyle = hexRgba(col) + (0.06 + rnd() * 0.1).toFixed(3) + ')';
+      g.lineWidth = 0.8 + rnd() * 1.6;
+      g.stroke();
+    }
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+/* ---------- Palettes d'iris ---------- */
+const PALETTES = [
+  { name:'Bleu-gris', inner:'#3a4a63', innerMix:'#5a6f95', base:'#7e9cc2', bright:'#a4bedd',
+    outer:'#54719a', dark:'#22304a', limbal:'#2a3750', limbalDeep:'#141c2b', amber:'#a4763e',
+    fibers:['#96afcd','#627da2','#3a4b6b','#b7c9db','#7d97b6','#52678a'], specks:'#dfe9f3' },
+  { name:'Azur', inner:'#2f4f78', innerMix:'#4c77a8', base:'#6f9fd4', bright:'#8fb9e4',
+    outer:'#4a6ea3', dark:'#24405f', limbal:'#24405f', limbalDeep:'#101f33', amber:'#9a7440',
+    fibers:['#8fb7de','#527ba8','#2e4a6e','#b4d2ea','#6a93bd'], specks:'#e6f2fa' },
+  { name:'Vert', inner:'#3d5044', innerMix:'#5d7a60', base:'#7ea383', bright:'#a3c3a0',
+    outer:'#587a5e', dark:'#2b4534', limbal:'#2b4534', limbalDeep:'#152419', amber:'#a8823f',
+    fibers:['#9dbd97','#5e8a64','#39543c','#c2d6b4','#72996c'], specks:'#e8f0dd' },
+  { name:'Noisette', inner:'#54371f', innerMix:'#7a5330', base:'#a5794b', bright:'#c69a63',
+    outer:'#7d5a34', dark:'#4a3018', limbal:'#4a3018', limbalDeep:'#241608', amber:'#8a5a20',
+    fibers:['#d1a877','#93683c','#5f3f22','#e0c096','#a87c4a'], specks:'#f2e2c8' },
+  { name:'Ambre', inner:'#6b421a', innerMix:'#94622c', base:'#c08a42', bright:'#dcae66',
+    outer:'#94662c', dark:'#5c3a14', limbal:'#5c3a14', limbalDeep:'#2c1a06', amber:'#7a4c16',
+    fibers:['#e0b272','#a5733a','#6b441c','#f0cd92','#b8834a'], specks:'#f7e6c8' },
+];
+
+/* ---------- Géométries (le pôle iris est orienté vers +Z) ---------- */
+const eye = new THREE.Group();
+scene.add(eye);
+
+/* sclère : sphère entière moins la calotte iris */
+const scleraGeo = new THREE.SphereGeometry(1, 160, 120, 0, Math.PI * 2, IRIS_ANGLE, Math.PI - IRIS_ANGLE);
+scleraGeo.rotateX(Math.PI / 2);
+const scleraMat = new THREE.MeshPhysicalMaterial({
+  map: makeScleraTexture(20261203),
+  roughness: 0.42,
+  clearcoat: 0.5,
+  clearcoatRoughness: 0.32,
+  sheen: 0.5,
+  sheenRoughness: 0.55,
+  sheenColor: new THREE.Color('#ffd7cb'),
+  specularIntensity: 0.75,
+  envMapIntensity: 0.95,
+});
+eye.add(new THREE.Mesh(scleraGeo, scleraMat));
+
+/* iris : calotte légèrement en retrait, trou alpha pour la pupille */
+let irisSeed = 7;
+const irisTex = makeIrisTexture(PALETTES[0], irisSeed);
+const irisGeo = new THREE.SphereGeometry(0.998, 128, 56, 0, Math.PI * 2, 0, IRIS_ANGLE);
+irisGeo.rotateX(Math.PI / 2);
+const irisMat = new THREE.MeshStandardMaterial({
+  map: irisTex,
+  roughness: 0.55,
+  metalness: 0,
+  envMapIntensity: 0.45,
+  alphaTest: 0.5,
+  side: THREE.FrontSide,
+});
+eye.add(new THREE.Mesh(irisGeo, irisMat));
+
+/* fond interne sombre (profondeur de la pupille) — raccordé à la zone interne de l'iris */
+const innerGeo = new THREE.SphereGeometry(0.90, 48, 24, 0, Math.PI * 2, 0, IRIS_ANGLE);
+innerGeo.rotateX(Math.PI / 2);
+const innerMat = new THREE.MeshStandardMaterial({
+  map: makeInnerTexture(PALETTES[0]),
+  roughness: 0.55,
+  metalness: 0,
+  envMapIntensity: 0.45,
+});
+eye.add(new THREE.Mesh(innerGeo, innerMat));
+
+/* pupille : disque noir animé (dilatation) */
+const pupilGeo = new THREE.CircleGeometry(1, 64);
+const pupilMat = new THREE.MeshBasicMaterial({ color: 0x000000 });
+const pupil = new THREE.Mesh(pupilGeo, pupilMat);
+pupil.position.z = 0.955;
+eye.add(pupil);
+
+/* cornée : true bombé (profil d'arc de cercle R≈7,8 mm) en matériau transmissif */
+const corneaPts = [ new THREE.Vector2(0.512, 0.840) ];      // point rentré sous la sclère
+const zc = 0.451, Rc = 0.65, phiMax = Math.asin(0.5 / Rc);
+for (let i = 12; i >= 0; i--){
+  const ph = phiMax * i / 12;
+  corneaPts.push(new THREE.Vector2(Rc * Math.sin(ph), zc + Rc * Math.cos(ph)));
+}
+const corneaGeo = new THREE.LatheGeometry(corneaPts, 128);
+corneaGeo.rotateX(Math.PI / 2);
+corneaGeo.deleteAttribute('uv');      // sans UV : permet de fusionner la couture
+corneaGeo.deleteAttribute('normal');
+const corneaMerged = mergeVertices(corneaGeo, 1e-4);
+corneaMerged.computeVertexNormals();  // normales continues -> pas de ligne de réfraction
+const corneaMat = new THREE.MeshPhysicalMaterial({
+  color: 0xffffff,
+  transmission: 1,
+  ior: 1.32,
+  thickness: 0.10,
+  roughness: 0.02,
+  metalness: 0,
+  clearcoat: 1,
+  clearcoatRoughness: 0.01,
+  specularIntensity: 1.1,
+  envMapIntensity: 1.5,
+  side: THREE.FrontSide,
+});
+eye.add(new THREE.Mesh(corneaMerged, corneaMat));
+
+/* ---------- Interaction : l'œil suit le curseur, saccades & errance ---------- */
+const look = { x: 0.1, y: 0.06 };       // orientation actuelle (rad)
+const lookT = { x: 0.1, y: 0.06 };      // cible
+const vel = { x: 0, y: 0 };
+let lastPointerT = -10, nextWanderT = 2.5, nextMicroT = 0.6;
+const now = () => performance.now() / 1000;
+
+window.addEventListener('pointermove', e => {
+  const nx = (e.clientX / window.innerWidth) * 2 - 1;
+  const ny = -(((e.clientY / window.innerHeight) * 2 - 1));
+  lookT.x = clamp(nx * 0.55, -0.62, 0.62);
+  lookT.y = clamp(ny * 0.38, -0.42, 0.42);
+  lastPointerT = now();
+});
+
+/* ---------- Pupille : hippus + réponse à la lumière ---------- */
+const lightSlider = document.getElementById('light');
+let rho = 0.36;   // diamètre pupillaire / diamètre d'iris
+
+/* ---------- Sélecteur d'iris ---------- */
+const swWrap = document.getElementById('swatches');
+PALETTES.forEach((pal, i) => {
+  const b = document.createElement('button');
+  b.className = 'sw' + (i === 0 ? ' on' : '');
+  b.title = 'Iris ' + pal.name.toLowerCase();
+  b.setAttribute('aria-label', 'Iris ' + pal.name);
+  b.style.background = `radial-gradient(circle at 50% 45%, ${pal.bright} 0%, ${pal.base} 45%, ${pal.outer} 75%, ${pal.limbalDeep} 100%)`;
+  b.addEventListener('click', () => {
+    swWrap.querySelectorAll('.sw').forEach(x => x.classList.remove('on'));
+    b.classList.add('on');
+    irisMat.map.dispose();
+    irisMat.map = makeIrisTexture(pal, (Math.random() * 1e9) | 0);
+    irisMat.needsUpdate = true;
+    innerMat.map.dispose();
+    innerMat.map = makeInnerTexture(pal);
+    innerMat.needsUpdate = true;
+  });
+  swWrap.appendChild(b);
+});
+
+/* ---------- Plein écran : touche F ou bouton ---------- */
+const fsBtn = document.getElementById('fs');
+const isFs = () => document.fullscreenElement || document.webkitFullscreenElement;
+function toggleFullscreen(){
+  const doc = document, root = doc.documentElement;
+  try{
+    if (!isFs()){
+      const p = (root.requestFullscreen || root.webkitRequestFullscreen).call(root);
+      if (p && p.catch) p.catch(() => {});
+    }else{
+      const p = (doc.exitFullscreen || doc.webkitExitFullscreen).call(doc);
+      if (p && p.catch) p.catch(() => {});
+    }
+  }catch(e){ /* geste utilisateur requis — silencieux */ }
+}
+fsBtn.addEventListener('click', toggleFullscreen);
+window.addEventListener('keydown', e => {
+  if (e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.key.toLowerCase() === 'f'){ e.preventDefault(); toggleFullscreen(); }
+});
+function fsLabel(){ fsBtn.textContent = isFs() ? 'Quitter le plein écran (F)' : 'Plein écran (F)'; }
+document.addEventListener('fullscreenchange', fsLabel);
+document.addEventListener('webkitfullscreenchange', fsLabel);
+
+/* ---------- Boucle ---------- */
+const clock = new THREE.Clock();
+window.__ok = false;
+let firstFrame = true;
+
+function tick(){
+  requestAnimationFrame(tick);
+  const dt = Math.min(clock.getDelta(), 0.05);
+  const t = now();
+
+  /* errance & micro-saccades quand le curseur est inactif */
+  if (t - lastPointerT > 2.2 && t > nextWanderT){
+    lookT.x = (Math.random() * 2 - 1) * 0.5;
+    lookT.y = (Math.random() * 2 - 1) * 0.3;
+    nextWanderT = t + 1.2 + Math.random() * 2.2;
+  }
+  if (t > nextMicroT){
+    lookT.x += (Math.random() * 2 - 1) * 0.03;
+    lookT.y += (Math.random() * 2 - 1) * 0.02;
+    nextMicroT = t + 0.25 + Math.random() * 1.3;
+  }
+
+  /* ressort légèrement sous-amorti : saccade avec léger dépassement */
+  const k = 170, d = 16;
+  vel.x += ((lookT.x - look.x) * k - vel.x * d) * dt;
+  vel.y += ((lookT.y - look.y) * k - vel.y * d) * dt;
+  look.x += vel.x * dt;
+  look.y += vel.y * dt;
+  eye.rotation.y = look.x;
+  eye.rotation.x = -look.y;
+
+  /* flottement discret */
+  eye.position.y = Math.sin(t * 0.5) * 0.02;
+  eye.position.x = Math.sin(t * 0.33) * 0.012;
+
+  /* pupille : cible selon la lumière + hippus */
+  const L = lightSlider.value / 100;
+  const target = clamp(0.34 - 0.16 * L + 0.02 * Math.sin(t * 0.8) + 0.012 * Math.sin(t * 2.7 + 1.3), 0.19, 0.345);
+  rho += (target - rho) * (1 - Math.exp(-dt * 3));
+  const s = Math.sin(rho * IRIS_ANGLE);
+  pupil.scale.set(s, s, 1);
+
+  /* exposition suit la lumière ambiante */
+  renderer.toneMappingExposure = 0.92 + 0.42 * L;
+
+  controls.update();
+  renderer.render(scene, camera);
+  if (firstFrame){ window.__ok = true; firstFrame = false; }
+}
+tick();
+
+/* timeout : Three.js non chargé */
+setTimeout(() => {
+  if (!window.__ok){
+    showError("Impossible de charger Three.js depuis le CDN ou d'initialiser WebGL. Une connexion internet est requise au premier chargement.");
+  }
+}, 9000);
+
+/* ---------- Redimensionnement ---------- */
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+</script>
+</body>
+</html>
