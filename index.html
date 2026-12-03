@@ -102,8 +102,8 @@
 <script type="importmap">
 {
   "imports": {
-    "three": "https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js",
-    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/"
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
   }
 }
 </script>
@@ -285,13 +285,6 @@ function makeScleraTexture(seed){
     if (x < 40) strokeSeg(x + W, y, x + W + Math.cos(ang) * len, y + Math.sin(ang) * len * 0.5, 0.6, st);
     if (x > W - 40) strokeSeg(x - W, y, x - W + Math.cos(ang) * len, y + Math.sin(ang) * len * 0.5, 0.6, st);
   }
-
-  /* Ombre limbique : assombrissement progressif sur 40 px depuis rowOf(30). */
-  const limbusShade = g.createLinearGradient(0, rowOf(30), 0, rowOf(30) + 40);
-  limbusShade.addColorStop(0, 'rgba(40,52,70,0.35)');
-  limbusShade.addColorStop(1, 'rgba(40,52,70,0)');
-  g.fillStyle = limbusShade;
-  g.fillRect(0, rowOf(30), W, 40);
 
   /* grain très léger */
   for (let i = 0; i < 1800; i++){
@@ -482,35 +475,6 @@ const PALETTES = [
     fibers:['#e0b272','#a5733a','#6b441c','#f0cd92','#b8834a'], specks:'#f7e6c8' },
 ];
 
-/* ---------- Rugosité sclérale et ombre de contact ---------- */
-function makeScleraRoughnessMap(){
-  const c=document.createElement('canvas'); c.width=2048; c.height=1024;
-  const g=c.getContext('2d');
-  g.fillStyle='rgb(97,97,97)'; g.fillRect(0,0,c.width,c.height);
-  const y=(30-30)/150*c.height;
-  const grad=g.createLinearGradient(0,y,0,y+40);
-  grad.addColorStop(0,'rgb(128,128,128)');
-  grad.addColorStop(1,'rgb(97,97,97)');
-  g.fillStyle=grad; g.fillRect(0,y,c.width,40);
-  const tex=new THREE.CanvasTexture(c);
-  tex.wrapS=THREE.RepeatWrapping; tex.wrapT=THREE.ClampToEdgeWrapping;
-  tex.anisotropy=renderer.capabilities.getMaxAnisotropy();
-  return tex;
-}
-function makeContactShadow(){
-  const c=document.createElement('canvas'); c.width=c.height=256;
-  const g=c.getContext('2d');
-  const grad=g.createRadialGradient(128,128,8,128,128,124);
-  grad.addColorStop(0,'rgba(28,32,42,0.25)');
-  grad.addColorStop(0.55,'rgba(28,32,42,0.12)');
-  grad.addColorStop(1,'rgba(28,32,42,0)');
-  g.fillStyle=grad; g.fillRect(0,0,256,256);
-  const tex=new THREE.CanvasTexture(c);
-  const mesh=new THREE.Mesh(new THREE.PlaneGeometry(3.2,3.2),
-    new THREE.MeshBasicMaterial({map:tex,transparent:true,opacity:1,depthWrite:false,toneMapped:false}));
-  mesh.position.set(0,0,-1.15); scene.add(mesh); return mesh;
-}
-
 /* ---------- Géométries (le pôle iris est orienté vers +Z) ---------- */
 const eye = new THREE.Group();
 scene.add(eye);
@@ -520,9 +484,8 @@ const scleraGeo = new THREE.SphereGeometry(1, 160, 120, 0, Math.PI * 2, IRIS_ANG
 scleraGeo.rotateX(Math.PI / 2);
 const scleraMat = new THREE.MeshPhysicalMaterial({
   map: makeScleraTexture(20261203),
-  roughnessMap: makeScleraRoughnessMap(),
   roughness: 0.42,
-  clearcoat: 0.3,
+  clearcoat: 0.5,
   clearcoatRoughness: 0.32,
   sheen: 0.5,
   sheenRoughness: 0.55,
@@ -532,32 +495,20 @@ const scleraMat = new THREE.MeshPhysicalMaterial({
 });
 eye.add(new THREE.Mesh(scleraGeo, scleraMat));
 
-/* ombre de contact douce sous le globe */
-const contactShadow = makeContactShadow();
-
 /* iris : calotte légèrement en retrait, trou alpha pour la pupille */
 let irisSeed = 7;
 const irisTex = makeIrisTexture(PALETTES[0], irisSeed);
-const irisGeo = new THREE.SphereGeometry(0.992, 128, 56, 0, Math.PI * 2, 0, IRIS_ANGLE);
+const irisGeo = new THREE.SphereGeometry(0.998, 128, 56, 0, Math.PI * 2, 0, IRIS_ANGLE);
 irisGeo.rotateX(Math.PI / 2);
-const irisMat = new THREE.MeshPhysicalMaterial({
-  map: irisTex, roughness: 0.55, metalness: 0,
-  clearcoat: 0.35, clearcoatRoughness: 0.25,
-  sheen: 0.3, sheenColor: new THREE.Color(PALETTES[0].bright),
-  envMapIntensity: 0.45, alphaTest: 0.5, side: THREE.FrontSide,
+const irisMat = new THREE.MeshStandardMaterial({
+  map: irisTex,
+  roughness: 0.55,
+  metalness: 0,
+  envMapIntensity: 0.45,
+  alphaTest: 0.5,
+  side: THREE.FrontSide,
 });
-const irisMesh = new THREE.Mesh(irisGeo, irisMat);
-eye.add(irisMesh);
-
-/* Couche stromale secondaire en retrait : parallaxe subtile. */
-const irisUnderGeo = new THREE.SphereGeometry(0.975,128,56,0,Math.PI*2,0,IRIS_ANGLE);
-irisUnderGeo.rotateX(Math.PI/2);
-const irisUnderMat = new THREE.MeshPhysicalMaterial({
-  map:irisTex, transparent:true, opacity:0.4, roughness:0.8,
-  metalness:0, depthWrite:false, side:THREE.FrontSide
-});
-const irisUnderMesh = new THREE.Mesh(irisUnderGeo,irisUnderMat);
-eye.add(irisUnderMesh);
+eye.add(new THREE.Mesh(irisGeo, irisMat));
 
 /* fond interne sombre (profondeur de la pupille) — raccordé à la zone interne de l'iris */
 const innerGeo = new THREE.SphereGeometry(0.90, 48, 24, 0, Math.PI * 2, 0, IRIS_ANGLE);
@@ -570,32 +521,12 @@ const innerMat = new THREE.MeshStandardMaterial({
 });
 eye.add(new THREE.Mesh(innerGeo, innerMat));
 
-/* Pupille brun-noir avec dégradé radial procédural. */
-function makePupilTexture(){
-  const c=document.createElement('canvas'); c.width=c.height=256;
-  const g=c.getContext('2d');
-  const grad=g.createRadialGradient(128,128,8,128,128,126);
-  grad.addColorStop(0,'#0d0605'); grad.addColorStop(0.72,'#1a0d0a'); grad.addColorStop(1,'#3d1a12');
-  g.fillStyle=grad; g.fillRect(0,0,256,256);
-  const tex=new THREE.CanvasTexture(c); tex.colorSpace=THREE.SRGBColorSpace; return tex;
-}
-const pupilGeo = new THREE.CircleGeometry(1,96);
-const pupilMat = new THREE.MeshBasicMaterial({map:makePupilTexture(),color:0x1a0d0a});
-const pupil = new THREE.Mesh(pupilGeo,pupilMat);
-pupil.position.z=0.955; eye.add(pupil);
-
-/* Lentille cristalline floue derrière l'ouverture pupillaire. */
-const lensCanvas=document.createElement('canvas'); lensCanvas.width=lensCanvas.height=256;
-const lensCtx=lensCanvas.getContext('2d');
-const lensGrad=lensCtx.createRadialGradient(128,128,12,128,128,126);
-lensGrad.addColorStop(0,'rgba(8,5,7,0.92)');
-lensGrad.addColorStop(0.65,'rgba(18,10,12,0.72)');
-lensGrad.addColorStop(1,'rgba(28,16,18,0)');
-lensCtx.fillStyle=lensGrad; lensCtx.fillRect(0,0,256,256);
-const lensTex=new THREE.CanvasTexture(lensCanvas);
-const lens=new THREE.Mesh(new THREE.CircleGeometry(0.20,96),
-  new THREE.MeshBasicMaterial({map:lensTex,transparent:true,opacity:0.85,depthWrite:false,toneMapped:false}));
-lens.position.z=0.80; eye.add(lens);
+/* pupille : disque noir animé (dilatation) */
+const pupilGeo = new THREE.CircleGeometry(1, 64);
+const pupilMat = new THREE.MeshBasicMaterial({ color: 0x000000 });
+const pupil = new THREE.Mesh(pupilGeo, pupilMat);
+pupil.position.z = 0.955;
+eye.add(pupil);
 
 /* cornée : true bombé (profil d'arc de cercle R≈7,8 mm) en matériau transmissif */
 const corneaPts = [ new THREE.Vector2(0.512, 0.840) ];      // point rentré sous la sclère
@@ -613,35 +544,17 @@ corneaMerged.computeVertexNormals();  // normales continues -> pas de ligne de r
 const corneaMat = new THREE.MeshPhysicalMaterial({
   color: 0xffffff,
   transmission: 1,
-  ior: 1.34,
-  dispersion: 0.06,
-  thickness: 0.14,
-  attenuationColor: 0xf2fbff,
-  attenuationDistance: 2.5,
+  ior: 1.32,
+  thickness: 0.10,
   roughness: 0.02,
   metalness: 0,
   clearcoat: 1,
   clearcoatRoughness: 0.01,
   specularIntensity: 1.1,
-  envMapIntensity: 1.8,
+  envMapIntensity: 1.5,
   side: THREE.FrontSide,
 });
 eye.add(new THREE.Mesh(corneaMerged, corneaMat));
-
-/* ---------- Paupières articulées : deux calottes cutanées ---------- */
-function makeEyelid(thetaStart,thetaLength){
-  // SphereGeometry est conservée dans son axe Y : thetaStart/Length
-  // définissent réellement les hémisphères supérieur et inférieur.
-  const geo=new THREE.SphereGeometry(1.03,96,48,0,Math.PI*2,thetaStart,thetaLength);
-  const mat=new THREE.MeshPhysicalMaterial({
-    color:0xc99882,roughness:0.6,sheen:0.4,sheenRoughness:0.7,
-    side:THREE.DoubleSide,depthWrite:true
-  });
-  const mesh=new THREE.Mesh(geo,mat); mesh.renderOrder=5; eye.add(mesh); return mesh;
-}
-const upperLid=makeEyelid(0,Math.PI/2);
-const lowerLid=makeEyelid(Math.PI/2,Math.PI/2);
-upperLid.position.y=0.015; lowerLid.position.y=-0.015;
 
 /* ---------- Interaction : l'œil suit le curseur, saccades & errance ---------- */
 const look = { x: 0.1, y: 0.06 };       // orientation actuelle (rad)
@@ -662,36 +575,6 @@ window.addEventListener('pointermove', e => {
 const lightSlider = document.getElementById('light');
 let rho = 0.36;   // diamètre pupillaire / diamètre d'iris
 
-/* Clignements pseudo-aléatoires : fermeture 90 ms, ouverture 180 ms. */
-let blink=0, blinkPhase='idle', blinkPhaseStart=0;
-let nextBlinkT=now()+2.5+Math.random()*3.5;
-let doubleBlink=false;
-function scheduleBlink(t){ nextBlinkT=t+2.5+Math.random()*3.5; }
-function updateBlink(t){
-  if(blinkPhase==='idle' && t>=nextBlinkT){
-    blinkPhase='close'; blinkPhaseStart=t; doubleBlink=Math.random()<0.10;
-  }
-  if(blinkPhase==='close' || blinkPhase==='double-close'){
-    const p=clamp((t-blinkPhaseStart)/0.09,0,1);
-    blink=p*p*(3-2*p);
-    if(p>=1){ blinkPhase=blinkPhase==='close'?'open':'double-open'; blinkPhaseStart=t; }
-  }else if(blinkPhase==='open' || blinkPhase==='double-open'){
-    const p=clamp((t-blinkPhaseStart)/0.18,0,1);
-    blink=1-p*p*(3-2*p);
-    if(p>=1){
-      blink=0;
-      if(blinkPhase==='open' && doubleBlink){ blinkPhase='double-wait'; blinkPhaseStart=t; }
-      else { blinkPhase='idle'; scheduleBlink(t); }
-    }
-  }else if(blinkPhase==='double-wait' && t-blinkPhaseStart>=0.09){
-    blinkPhase='double-close'; blinkPhaseStart=t; doubleBlink=false;
-  }
-  // Rotation en miroir : les deux hémisphères pivotent vers l'avant du globe.
-  upperLid.rotation.x=blink*1.35;
-  lowerLid.rotation.x=-blink*1.35;
-  return blink;
-}
-
 /* ---------- Sélecteur d'iris ---------- */
 const swWrap = document.getElementById('swatches');
 PALETTES.forEach((pal, i) => {
@@ -705,10 +588,7 @@ PALETTES.forEach((pal, i) => {
     b.classList.add('on');
     irisMat.map.dispose();
     irisMat.map = makeIrisTexture(pal, (Math.random() * 1e9) | 0);
-    irisMat.sheenColor.set(pal.bright);
     irisMat.needsUpdate = true;
-    irisUnderMat.map = irisMat.map;
-    irisUnderMat.needsUpdate = true;
     innerMat.map.dispose();
     innerMat.map = makeInnerTexture(pal);
     innerMat.needsUpdate = true;
@@ -777,15 +657,10 @@ function tick(){
 
   /* pupille : cible selon la lumière + hippus */
   const L = lightSlider.value / 100;
-  const target = clamp(0.34 - 0.16 * L + 0.028 * Math.sin(t * 0.9) + 0.016 * Math.sin(t * 3.1 + 1.3), 0.19, 0.345);
+  const target = clamp(0.34 - 0.16 * L + 0.02 * Math.sin(t * 0.8) + 0.012 * Math.sin(t * 2.7 + 1.3), 0.19, 0.345);
   rho += (target - rho) * (1 - Math.exp(-dt * 3));
-  const blinkAmount=updateBlink(t);
-  const effectiveRho=rho*(1-0.03*blinkAmount);
-  const s=Math.sin(effectiveRho*IRIS_ANGLE);
-  pupil.scale.set(s,s,1);
-  lens.scale.setScalar(Math.max(0.12,s*1.18));
-  irisTex.offset.y=clamp((rho-0.36)*0.35,-0.06,0.06);
-  irisUnderMat.map.offset.y=irisTex.offset.y;
+  const s = Math.sin(rho * IRIS_ANGLE);
+  pupil.scale.set(s, s, 1);
 
   /* exposition suit la lumière ambiante */
   renderer.toneMappingExposure = 0.92 + 0.42 * L;
